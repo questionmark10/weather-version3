@@ -1,0 +1,190 @@
+<!doctype html><html lang="sv"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Åmål väder</title><style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;font-family:Segoe UI,Arial;color:white;background:linear-gradient(120deg,#a85c13,#123c59 55%,#071d2c)}
+body:before{content:"";position:fixed;inset:0;background:linear-gradient(#ffffff08,#00152299);z-index:-1}
+#app{height:100%;padding:clamp(6px,1vw,16px);display:grid;grid-template-rows:34% 38% 24% 2%;gap:1%}
+.panel{background:#071d2cb8;border:1px solid #ffffff45;border-radius:clamp(10px,1.3vw,22px);overflow:hidden}
+.hero{padding:clamp(9px,1.4vw,22px);display:grid;grid-template-columns:1.2fr .8fr;position:relative}.place{font-size:clamp(18px,1.7vw,30px);font-weight:700}.date{font-size:clamp(18px,1.9vw,34px);margin-top:.35em}.clock{font-size:clamp(54px,7.2vw,122px);line-height:.95;margin-top:.1em;font-weight:300}.meta{display:flex;gap:clamp(8px,1.5vw,24px);flex-wrap:wrap;font-size:clamp(11px,1.05vw,18px);margin-top:.4em}.now{display:flex;flex-direction:column;align-items:center;justify-content:center}.bigicon{font-size:clamp(48px,7vw,115px)}.nowtemp{font-size:clamp(46px,5vw,86px)}.desc{font-size:clamp(13px,1.35vw,23px)}.wind{position:absolute;right:2%;top:6%;font-size:clamp(12px,1.15vw,20px)}
+.hourly{display:grid;grid-template-rows:auto 1fr}.title{padding:clamp(5px,.7vw,11px) 1.2%;font-weight:700;font-size:clamp(12px,1.15vw,20px);border-bottom:1px solid #ffffff35}.hours{display:grid;grid-template-columns:repeat(var(--hour-count,12),minmax(0,1fr));width:100%}.hour,.day{display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;text-align:center;border-right:1px solid #ffffff25;min-width:0}.time{font-size:clamp(10px,1vw,17px)}.icon{font-size:clamp(20px,2.6vw,43px)}.temp{font-size:clamp(26px,2.8vw,44px);font-weight:700}.small{font-size:clamp(16px,1.5vw,24px);line-height:1.4}.daily{display:grid;grid-template-columns:repeat(7,1fr)}.dname{font-size:clamp(11px,1.15vw,20px);font-weight:700}.ddate{font-size:clamp(16px,1.5vw,24px)}.dtemp{font-size:clamp(24px,2.4vw,39px)}.max{color:#ffb000}.min{color:#37b9ff}.footer{text-align:center;font-size:clamp(9px,.8vw,13px)}
+@media(max-width:800px){#app{grid-template-rows:34% 38% 24% 2%}.hours{grid-template-columns:repeat(12,minmax(0,1fr))}.hero{grid-template-columns:1.25fr .75fr}}
+</style>
+<style>
+.hours{
+  display:grid !important;
+  grid-template-columns:repeat(var(--hour-count,12),minmax(0,1fr)) !important;
+  width:100% !important;
+  height:100% !important;
+}
+.hour{
+  display:flex !important;
+  min-width:0 !important;
+  visibility:visible !important;
+}
+.hour:nth-child(n){
+  display:flex !important;
+}
+</style>
+
+<style>
+.hero{overflow:visible!important;min-height:0}
+.daily{overflow:visible!important;min-height:0}
+.hero>*{min-height:0}
+.day{min-height:0;padding-top:3px;padding-bottom:3px}
+.date,.meta,.clock,.nowtemp,.desc,.dname,.ddate,.dtemp{line-height:1.08}
+@media(max-height:650px){
+  #app{grid-template-rows:35% 36% 25% 2%}
+  .hero{padding-top:6px;padding-bottom:6px}
+  .clock{line-height:.88}
+  .daily .icon{line-height:.9}
+}
+</style>
+</head><body><main id="app"><section class="panel hero"><div><div class="place">⌖ Åmål</div><div class="date" id="date"></div><div class="meta"><span id="hum">💧 --</span><span id="press">◷ --</span><span id="updated">Uppdaterar…</span></div><div class="clock" id="clock">--:--</div></div><div class="now"><div class="bigicon" id="big">⛅</div><div class="nowtemp" id="nt">--°C</div><div class="desc" id="desc">Hämtar väder…</div></div><div class="wind" id="wind">≋ -- m/s</div></section><section class="panel hourly"><div class="title" id="ht">DAGENS PROGNOS · CIRKA VARANNAN TIMME</div><div class="hours" id="hours"></div></section><section class="panel daily" id="days"></section><div class="footer">Prognos: MET Norway · tidigare idag: SMHI · kontrolleras var 5:e minut</div></main>
+<script>
+const API="https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=59.0510&lon=12.7049",
+SMHI_BASE="https://opendata-download-metobs.smhi.se/api/version/latest",
+LAT=59.0510,LON=12.7049,
+DN=["SÖN","MÅN","TIS","ONS","TORS","FRE","LÖR"];
+const f=(n,d=0)=>Number.isFinite(n)?n.toFixed(d).replace(".",","):"--", loc=(d,o)=>new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Stockholm",...o}).format(d);
+function k(d){return loc(d,{year:"numeric",month:"2-digit",day:"2-digit"})} function hr(d){return Number(loc(d,{hour:"2-digit",hour12:false}))%24}
+function code(r){return r.data.next_1_hours?.summary?.symbol_code||r.data.next_6_hours?.summary?.symbol_code||"cloudy"}
+function wx(c){c=c.toLowerCase();if(c.includes("thunder"))return["⛈️","Åska"];if(c.includes("snow")||c.includes("sleet"))return["🌨️","Snö"];if(c.includes("rain"))return["🌧️","Regn"];if(c.includes("fog"))return["🌫️","Dimma"];if(c.includes("clearsky")&&c.includes("night"))return["🌙","Klart"];if(c.includes("clearsky"))return["☀️","Klart"];if(c.includes("fair"))return["🌤️","Mestadels klart"];if(c.includes("partlycloudy"))return["⛅","Växlande molnighet"];return["☁️","Mulet"]}
+function rain(r){let x=r.data.next_1_hours?.details?.precipitation_amount;return Number.isFinite(x)?x:0}
+
+function distKm(a,b,c,d){
+  const R=6371, rad=x=>x*Math.PI/180, p1=rad(a),p2=rad(c),dp=rad(c-a),dl=rad(d-b);
+  const q=Math.sin(dp/2)**2+Math.cos(p1)*Math.cos(p2)*Math.sin(dl/2)**2;
+  return 2*R*Math.asin(Math.sqrt(q));
+}
+async function smhiSeries(param){
+  try{
+    const meta=await fetch(`${SMHI_BASE}/parameter/${param}.json`,{cache:"no-store"}).then(r=>r.json());
+    const stations=(meta.station||meta.stations||[]).filter(x=>x.active!==false && Number.isFinite(Number(x.latitude)) && Number.isFinite(Number(x.longitude)));
+    stations.sort((a,b)=>distKm(LAT,LON,Number(a.latitude),Number(a.longitude))-distKm(LAT,LON,Number(b.latitude),Number(b.longitude)));
+    for(const st of stations.slice(0,8)){
+      try{
+        const key=st.key ?? st.id;
+        const j=await fetch(`${SMHI_BASE}/parameter/${param}/station/${key}/period/latest-day/data.json`,{cache:"no-store"}).then(r=>r.json());
+        if(j.value && j.value.length) return {station:st.name||"",values:j.value};
+      }catch(e){}
+    }
+  }catch(e){}
+  return {station:"",values:[]};
+}
+function obsNearest(values,target,maxMin=95){
+  let best=null,bd=Infinity;
+  for(const v of values||[]){
+    const t=new Date(v.date),d=Math.abs(t-target)/60000;
+    if(d<bd){bd=d;best=v}
+  }
+  if(!best||bd>maxMin)return null;
+  const n=Number(best.value);
+  return Number.isFinite(n)?n:null;
+}
+function histIcon(temp,precip,cloud,hour){
+  if(Number.isFinite(precip)&&precip>0.05){
+    if(Number.isFinite(temp)&&temp<=1.2)return["🌨️","Snö"];
+    return["🌧️","Regn"];
+  }
+  const night=hour<6||hour>=20;
+  if(Number.isFinite(cloud)){
+    if(cloud<=2)return[night?"🌙":"☀️","Klart"];
+    if(cloud<=5)return[night?"☁️":"🌤️","Mestadels klart"];
+    if(cloud<=7)return["⛅","Växlande molnighet"];
+    return["☁️","Mulet"];
+  }
+  return[night?"🌙":"⛅","Observerat"];
+}
+
+function tick(){let n=new Date();clock.textContent=loc(n,{hour:"2-digit",minute:"2-digit"});date.textContent=loc(n,{weekday:"long",day:"numeric",month:"long",year:"numeric"}).replace(/^./,x=>x.toUpperCase())}
+function render(rows,obs){
+ let n=new Date(),tk=k(n),future=rows.filter(r=>new Date(r.time)>=n),cur=future[0]||rows[0],x=cur.data.instant.details,[ic,de]=wx(code(cur));
+ big.textContent=ic;nt.textContent=f(x.air_temperature)+"°C";desc.textContent=de;
+ hum.textContent="💧 "+f(x.relative_humidity)+"%";press.textContent="◷ "+f(x.air_pressure_at_sea_level)+" hPa";
+ wind.textContent="≋ "+f(x.wind_speed,1)+" m/s";
+ updated.textContent="Uppdaterad "+loc(n,{hour:"2-digit",minute:"2-digit"});
+
+ let today=rows.filter(r=>k(new Date(r.time))===tk);
+ ht.textContent=loc(n,{weekday:"long",day:"numeric",month:"long"}).toUpperCase()+" · CIRKA VARANNAN TIMME";
+
+ const slots=[];
+ const currentHour=hr(n);
+
+ // Past part of today: use real SMHI temperature observation timestamps,
+ // then thin them to roughly every 2 hours.
+ const obsToday=(obs.temp.values||[])
+   .map(v=>({date:new Date(v.date),temp:Number(v.value)}))
+   .filter(v=>Number.isFinite(v.temp) && k(v.date)===tk && v.date<n)
+   .sort((a,b)=>a.date-b.date);
+
+ let lastPast=null;
+ for(const o of obsToday){
+   if(!lastPast || (o.date-lastPast.date)>=90*60000){
+     const h=hr(o.date);
+     const pr=obsNearest(obs.rain.values,o.date,75);
+     const ws=obsNearest(obs.wind.values,o.date,75);
+     const cl=obsNearest(obs.cloud.values,o.date,75);
+     const [i]=histIcon(o.temp,pr,cl,h);
+     slots.push({
+       h,
+       label:loc(o.date,{hour:"2-digit",minute:"2-digit"}),
+       i,
+       temp:o.temp,
+       pr,
+       ws,
+       past:true
+     });
+     lastPast=o;
+   }
+ }
+
+ // Future part: keep regular 2-hour forecast points.
+ for(let h=0;h<=22;h+=2){
+   if(h<=currentHour) continue;
+   let r=today.find(q=>hr(new Date(q.time))===h);
+   if(r){
+     const z=r.data.instant.details,[i]=wx(code(r));
+     slots.push({
+       h,
+       label:String(h).padStart(2,"0")+":00",
+       i,
+       temp:z.air_temperature,
+       pr:rain(r),
+       ws:z.wind_speed,
+       past:false
+     });
+   }
+ }
+
+ // Keep chronological order and limit to the width of the 12-column row.
+ slots.sort((a,b)=>{
+   const [ah,am]=(a.label||"00:00").split(":").map(Number);
+   const [bh,bm]=(b.label||"00:00").split(":").map(Number);
+   return ah*60+am-(bh*60+bm);
+ });
+ while(slots.length>12) slots.splice(1,1);
+ hours.style.setProperty("--hour-count",Math.max(slots.length,1));
+ hours.innerHTML=slots.map(o=>`<div class="hour"><div class="time">${String(o.h).padStart(2,"0")}:00</div><div class="icon">${o.i}</div><div class="temp">${Number.isFinite(o.temp)?f(o.temp)+"°":"–"}</div><div class="small">💧 ${Number.isFinite(o.pr)?f(o.pr,1)+" mm":"–"}<br>≋ ${Number.isFinite(o.ws)?f(o.ws,1)+" m/s":"–"}</div></div>`).join("");
+
+ let g=new Map();future.forEach(r=>{let q=k(new Date(r.time));if(!g.has(q))g.set(q,[]);g.get(q).push(r)});
+ days.innerHTML=[...g.values()].slice(0,7).map(a=>{
+   let dd=new Date(a[0].time),ts=a.map(r=>r.data.instant.details.air_temperature).filter(Number.isFinite);
+   let mid=a.reduce((b,r)=>Math.abs(hr(new Date(r.time))-13)<Math.abs(hr(new Date(b.time))-13)?r:b,a[0]),[i]=wx(code(mid));
+   return `<div class="day"><div class="dname">${DN[dd.getDay()]}</div><div class="ddate">${loc(dd,{day:"numeric",month:"short"})}</div><div class="icon">${i}</div><div class="dtemp"><span class="max">${f(Math.max(...ts))}°</span> / <span class="min">${f(Math.min(...ts))}°</span></div></div>`;
+ }).join("");
+}
+async function load(){
+ try{
+   const [mr,temp,rainObs,windObs,cloudObs]=await Promise.all([
+     fetch(API,{cache:"no-store"}).then(r=>{if(!r.ok)throw Error(r.status);return r.json()}),
+     smhiSeries(1),   // lufttemperatur
+     smhiSeries(7),   // nederbörd, timsumma
+     smhiSeries(4),   // vindhastighet
+     smhiSeries(16)   // total molnmängd (om tillgänglig)
+   ]);
+   render(mr.properties.timeseries,{temp,rain:rainObs,wind:windObs,cloud:cloudObs});
+ }catch(e){
+   console.error(e);updated.textContent="Kunde inte uppdatera";
+ }
+}
+tick();setInterval(tick,1000);load();setInterval(load,300000);
+</script></body></html>
